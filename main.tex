@@ -1,0 +1,532 @@
+\documentclass[]{ANStopical}
+
+%%% Packages Required by Class (already included)
+% fancyhdr
+% lastpage
+% titling
+% titlesec
+% ragged2e
+% enumitem
+% amsmath
+% graphicx
+% geometry
+% newtxtext
+% newtxmath
+% hyperref
+% cleveref
+% caption
+% authblk
+% apptools
+% appendix
+% ifpdf
+% epstopdf
+
+%%% Some other useful packages
+% \usepackage{tikz}
+% \usepackage{color}
+\usepackage{subcaption}
+% \usepackage{algcompatible}
+% \usepackage{bm}
+% \usepackage{array}
+
+\usepackage{float}
+\newfloat{textbox}{htbp}{lob}
+\usepackage{placeins}
+\usepackage{siunitx}
+\graphicspath{{images/}}
+\usepackage[acronym]{glossaries}
+\usepackage{nomencl} % If needed
+\makenomenclature
+\include{acros}
+\usepackage{booktabs}
+
+
+\title{Multiscale 3-D/1-D Full-Core MSRE Model Using Moltres and SAM}
+
+%%% Authors (use arabic numbers: 1, 2, 3, etc. for affiliationNumber)
+%%% \addAuthor{GivenName MiddleInitial. FamilyName}{affiliationNumber}
+\addAuthor[sunmyung.park@austin.utexas.edu]{Sun Myung Park}{1}
+\addAuthor{Cole Gentry}{1}
+\addAuthor{Nicholas Luciano}{1}
+\addAuthor{Kevin Clarno}{1}
+% \addAuthor[Email address for primary/corresponding author only. Move the * next to the appropriate name. Do not use all capital letters for any part of the author's name]{Author F}{1} % Only one author should give email for correspondence
+% To move the * for the corresponding author move the Email address for primary/corresponding author only. Move the * next to the appropriate name. Do not use all capital letters for any part of the author's name] and insert it before the Author addition ex. if corresponding author is A then adjust \addAuthor[email]{Author A}{1}
+
+%%% Affiliations (from authblk)
+%%% \addAffiliation{affiliationNumber}{Name of Institute, City, State/Country}
+\addAffiliation{1}{The University of Texas at Austin, Austin, TX}
+
+
+%%% Write text for abstract
+%%% Most text modifying commands will work in abstract
+\Abstract{%
+  Computational analysis tools are key to accelerating \gls{MSR} licensing and deployment, and
+  modern computing hardware makes higher-fidelity modeling increasingly practical for transient
+  analysis. Existing \gls{MSR} models pairing 3-D neutronics with 1-D thermal hydraulics have
+  largely relied on single/few-channel core approximations, parallel unit cell representations with
+  no radial heat conduction, or coarse-mesh homogenization. This work extends a previous quarter-core \gls{MSRE}
+  model to a full-core model that couples two MOOSE-based codes: Moltres for 3-D neutronics and
+  heat conduction, and SAM for 1-D multichannel system thermal hydraulics, with all 1140 channels
+  represented explicitly.
+%  Coupling within a single framework (MOOSE) provides flexible coupling
+%  options, robust numerical solvers, efficient data transfer, and scalability to hundreds of
+%  processors, retaining 3-D resolution in the core at moderate computational cost.
+}
+
+
+%%% List up to 5 keywords separated by a comma
+\keywords{molten salt reactor, multiphysics, multiscale, MOOSE}
+
+%%% Provide a short title for the header on odd pages
+\shortTitle{Multiscale 3-D/1-D Full-Core MSRE Model Using Moltres and SAM}
+
+%%% Provide a short author listing for the header on even pages
+\authorHead{S. P, et al.}
+
+%%% If LaTeX reports the line number of an error at \begin{document} it
+%%%   is most likely due to an error in one of the commands above
+\begin{document}
+\glsresetall
+
+\section{Introduction}\label{sec:1}
+
+A significant resurgence of public and private sector interest in \gls{MSR} concepts has occurred
+in recent years. At the same time, reactor digital twins have been proposed to potentially 
+enhance the operation and safety of advanced reactors through online sensing and autonomous
+control. Modern reactor analysis tools can play
+important roles in supporting the design and deployment of \glspl{MSR} and the development of
+digital twin systems.
+
+Multiscale reactor modeling is a common technique for balancing solution fidelity and computational
+cost for transient reactor analyses. Recent work coupling 3-D neutronics with 1-D system thermal
+hydraulics for channel-type \gls{MSR} analysis include TMSR3D \cite{cui_development_2021}, a
+PROTEUS-NODAL-based model \cite{jaradat_development_2021}, and Griffin-SAM models
+\cite{jaradat_multiphysics_2023}. These models typically rely on single- or few-channel core
+representations, and unit cell or homogenization approximations to resolve temperature
+distributions in solid regions (often graphite) in the core.
+
+Our previous work introduced a new multiscale 3-D/1-D modeling approach \cite{park_multiscale_2026}
+developed by coupling two MOOSE-based \cite{harbour_40_2025} codes, Moltres
+\cite{lindsay_introduction_2018} and \gls{SAM}-Lite \cite{hu_sam_2025}, to create a
+quarter-core \gls{MSRE} model with all core salt channels represented by 1-D channels in a
+\gls{SAM}-Lite multichannel system. The multichannel system is coupled to a 3-D model in which
+Moltres solves for the neutron flux and graphite temperature.
+In this paper, we build on the quarter-core \gls{MSRE} model by extending it to a full-core model
+alongside other changes to model the \gls{MSRE} more accurately.
+
+\section{Software Description}
+
+\subsection{Moltres-SAM Coupling Setup}
+
+Moltres is an open-source, multiphysics simulation software developed for circulating-fuel
+reactor modeling. It provides neutron diffusion and $S_N$ neutron transport solvers with support
+for \gls{DNP} advection and temperature feedback coupled to various flow models within the
+\gls{MOOSE} ecosystem. These modeling capabilities have been verified in code-to-code
+verification studies for \gls{MSR}-specific phenomena
+\cite{park_verification_2022, park_advancements_2025}.
+
+%Moltres has been used in past work to model the \gls{MSRE}
+%\cite{lindsay_introduction_2018, park_advancements_2025}, \gls{MSFR} \cite{park_advancement_2020},
+%and fast-spectrum chloride \glspl{MSR} \cite{lawson_development_2024}. A key factor for selecting
+%Moltres for this work is its integration within the \gls{MOOSE} ecosystem. As a \gls{MOOSE}-based
+%tool, Moltres benefits from highly scalable mesh and solver routines and ease of 
+%developing multiphysics coupling with \gls{SAM}.
+
+\gls{SAM} \cite{hu_sam_2025} is a modern system analysis tool for advanced reactor design
+optimization, safety analyses, and licensing support. \gls{SAM} contains several features
+applicable to salt-cooled reactor analysis
+such as multiphase species transport, freeze plug modeling, and drift flux modeling. In most
+applications, \gls{SAM} solves the 1-D weakly compressible flow equations along
+with heat transfer equations.
+The present work uses \gls{SAM}-Lite, a non-export controlled version of \gls{SAM} with some
+restricted capabilities removed. We drops the \textit{-Lite} suffix for brevity and the
+fact that all capabilities demonstrated in this work can be replicated using the full version of
+\gls{SAM}.
+
+\begin{figure}[!htb]
+    \centering
+    \includegraphics[width=0.7\columnwidth]{coupling}
+    \caption{Moltres and \gls{SAM} MultiApp coupling setup and data transfers.}
+    \label{fig:coupling}
+\end{figure}
+
+Moltres-SAM multiphysics simulations couple Moltres and \gls{SAM} as \textit{sibling subapps} using
+the MOOSE MultiApp system. A \textit{main app} dictates all data transfers between
+the two subapps but does not perform any calculations. Figure \ref{fig:coupling} shows an overview
+of how Moltres and \gls{SAM} are coupled and the data transfers involved between the two codes.
+
+Moltres solves the 3-D two-group neutron diffusion and graphite heat conduction equations and
+transfers neutron source distribution for precursor source calculations
+($\sum_g\nu\Sigma_{f,g}\phi_g$), fission heat source distribution
+($\sum_g\varepsilon\Sigma_{f,g}\phi_g$), and graphite wall temperature distribution ($T_{wall}$) to
+\gls{SAM}. These 3-D quantities are sampled and collapsed into 1-D distributions using
+NearestPointLayeredAverage and NearestPointLayeredSideAverage UserObjects as described by the
+following equations for a given quantity $u$ in the $j$th channel and $k$ axial slice:
+%
+\begin{align}
+\bar{u}^V_{j,k} = \frac{\int_{V_{j,k}} u\, dV}{\int_{V_{j,k}}\, dV}, \qquad \bar{u}^S_{j,k} = \frac{\int_{S_{j,k}} u\, dS}{\int_{S_{j,k}}\, dS}
+\end{align}
+%
+where $\bar{u}^V_{j,k}$ and $\bar{u}^S_{j,k}$ are the volume- and surface-averages of $u$.
+
+\gls{SAM} solves the 1-D multichannel thermal-hydraulics system and six-group precursor equations
+and transfers the fluid temperature distribution ($T_{fluid}$), wall heat transfer coefficient
+distribution ($h_{wall}$), and delayed neutron source distribution ($\sum_i \lambda_i C_i$) to
+Moltres. The data transfer process projects these distributions from each 1-D salt channel to the
+3-D Moltres model. Consequently, these distributions are radially uniform in each channel.
+
+\section{Model Description} \label{sec:model}
+
+\subsection{Molten Salt Reactor Model Specifications}
+
+In this work, we model a full-core \gls{MSR} model developed primarily for the \gls{MSR}
+progression problems \cite{gentry_graphite-moderated_2025}, a series of \gls{MSR} benchmark
+problems to facilitate code verification between the multiphysics reactor codes. The model
+incorporates most of the \gls{MSRE}
+\cite{robertson_msre_1965} design as a representative model of graphite-moderated \glspl{MSR}.
+Several geometric approximations have been made to simplify model creation for code-to-code
+verification between multiphysics \gls{MSR} analysis tools of varying model fidelity. The most
+significant changes include replacing the sample basket at the core center with another rod guide
+thimble, homogenizing the lower plenum salt with the geometrically complex flow vanes, and
+imposing uniform graphite stringer heights in the core.
+
+\begin{table}[!h]
+  \centering
+  \begin{minipage}{0.38\textwidth}
+    \footnotesize
+    \centering
+    \caption{Key specifications of the \gls{MSR} core model.}
+    \label{table:dimensions}
+    \begin{tabular}{l S}
+      \toprule
+      Parameter & {Value} \\
+      \midrule
+      Power [MW] & 8.0 \\
+      Lower plenum height [m] & 0.3206 \\
+      Graphite height [m] & 1.6637 \\
+      Upper plenum height [m] & 0.2955 \\
+      Dome inner radius [m] & 1.3837 \\
+      Core vessel outer radius [m] & 0.7687 \\
+      Total mass flow rate [kg s$^{-1}$] & 176.22 \\
+      \bottomrule
+    \end{tabular}
+  \end{minipage}
+  \hfill
+  \begin{minipage}{0.6\textwidth}
+    \footnotesize
+    \centering
+    \caption{Salt and graphite material properties. $T$ is temperature.}
+    \label{table:properties}
+    \begin{tabular}{l c}
+      \toprule
+      Property & {Expression} \\
+      \midrule
+      Primary salt density [kg m$^{-3}$] & {$2333.1 \left[1+2.124\times10^{-4}\left(T-911\right)\right]^{-1}$} \\
+      Primary salt heat capacity [J kg$^{-1}$ K$^{-1}$] & 1967.8 \\
+      Primary salt conductivity [W m$^{-1}$ K$^{-1}$] & 1.44 \\
+      Secondary salt density [kg m$^{-3}$] & {$2413 - \left(0.488\times T\right)$} \\
+      Secondary salt heat capacity [J kg$^{-1}$ K$^{-1}$] & 2386 \\
+      Secondary salt conductivity [W m$^{-1}$ K$^{-1}$] & 1.1 \\
+      Salt viscosity [Pa s] & {$1.16\times10^{-4} \times e^{(3755 / T)}$} \\
+      Graphite density [kg m$^{-3}$] & 1860 \\
+      Graphite conductivity [W m$^{-1}$ K$^{-1}$] & 154.797 \\
+      Graphite heat capacity [J kg$^{-1}$ K$^{-1}$] & 1758.46 \\
+      \bottomrule
+    \end{tabular}
+  \end{minipage}
+\end{table}
+
+%Figure \ref{fig:3d} shows the 3-D full-core \gls{MSR} geometry. It consists of 1136 regular
+%channels, four annuli surrounding air-filled thimbles, bypass flow between the graphite and core
+%can, and a downcomer annulus. After rotating the radial cross section view by 45 degrees, the centers
+%of the regular channels form a $\sqrt{2}$~in$\times$$\sqrt{2}$~in square grid.
+%The fuel-graphite core region is sandwiched by domed upper (100\% salt) and lower (90.8\%
+%salt-9.2\% Hastelloy N alloy) plena regions and surrounded radially by a 1~in-thick vessel wall.
+%Out-of-core components include a salt pump, heat exchanger, and connecting pipes.
+%Table \ref{table:dimensions} lists
+%key specifications of the \gls{MSR} model. Table \ref{table:properties} lists salt and graphite
+%material properties. We used the salt composition corresponding to 71.71~kg uranium-235 loading as
+%provided by Fiorina et al.\ \cite{fiorina_gen-foam_2022}.
+%
+%\begin{figure}[!h]
+%    \centering
+%    \begin{subfigure}[b]{0.369\textwidth}
+%      \centering
+%%      \includegraphics[width=\textwidth]{3d-geometry}
+%      \caption{3-D \gls{MSR} geometry with a cutout}
+%      \label{fig:3d}
+%    \end{subfigure}
+%    \hfill
+%    \begin{subfigure}[b]{0.605\textwidth}
+%      \centering
+%%      \includegraphics[width=\textwidth]{1d-geometry}
+%      \caption{1-D multichannel \gls{MSR} geometry}
+%      \label{fig:1d}
+%    \end{subfigure}
+%    \caption{3-D/1-D Moltres-\gls{SAM} \gls{MSR} geometries. The cutout shows the internal
+%      fuel channels in the 3-D model.}
+%    \label{fig:geometry}
+%\end{figure}
+
+\subsection{Simulation Setup}
+
+Moltres solves the five-group neutron diffusion equations and structural heat conduction in
+the 3-D core domain, while \gls{SAM} solves the system thermal-hydraulics and six-group \gls{DNP}
+equations in a closed 1-D flow loop shown in Figure \ref{fig:1d}.
+The 3-D Moltres model consisted of 51,406,540 degrees of freedom on
+1,439,050 2nd-order 3-D mesh elements. The 1-D \gls{SAM} model consisted of 345,314 degrees of freedom
+on 19,838 2nd-order 1-D mesh elements. Both meshes consist of 25 axial mesh
+layers in the core region to ensure mass, energy, and neutron conservation during data transfers.
+The only exceptions to data transfers between axially aligned elements are the domed section of the
+upper plenum and the entire lower plenum in the 3-D domain, where we apply volume-averaged
+transfers due to non-uniform flow areas and complex flow profiles.
+
+Moltres models temperature reactivity feedback by sampling monotone cubic interpolations of group
+constants generated with a geometrically identical OpenMC full-core \gls{MSRE} model at 100~K
+intervals from 900~K to 1200~K. Table \ref{table:energy-group} lists the energy boundaries of the
+five neutron energy group structure.
+We applied a gamma heat source, digitally sampled from Figure 14.2 of an
+\gls{MSRE} report \cite{haubenreich_msre_1964}, in graphite and vessel regions normalized to
+account for 6.8\% and 0.2\% of total fission heat in each region.
+
+All components in the 1-D SAM flow loop are designed to closely mimic the actual layout and
+preserve salt residence times. Form loss coefficients applied at core channel entrances induce
+radial velocity variations similar to experimental \gls{MSRE} flow estimates
+\cite{kedlFluidDynamicStudies1970}. Figure \ref{fig:radial-vel} shows the axial velocities in
+channels as a function of their radial position relative to the core center from the \gls{SAM}
+model and reference \gls{MSRE} flow data from mockup tests. The flow tests were performed on a
+full-scale plastic \gls{MSRE} model and filled with water. The clear separation between
+north-south (circle) and east-west (triangle) oriented fuel channels in the mockup tests prompted
+the drilling of extra holes in the supporting graphite grid to equalize channel flow rates.
+Additionally, the report attributed the large data scatter to looser manufacturing tolerances of
+the plastic model. Therefore, we tuned our \gls{SAM} model to produce channel velocities that vary
+linearly with radial position in the middle of the data scatter.
+Lastly, a difference in \gls{MSRE} graphite and vessel thermal expansion
+coefficients caused the bypass flow area adjacent to the core can to increase 2.5-fold at operating
+temperatures. We applied a normalization factor to reduce the total volumetric flow rate to match
+1200~gpm, resulting in the slight drop in \gls{SAM} flow velocities relative to the reference
+values.
+
+\begin{figure}[!htb]
+  \begin{minipage}{0.3\textwidth}
+    \centering
+    \footnotesize
+    \captionof{table}{Neutron energy group structure boundaries.}
+    \begin{tabular}{c l}
+      \toprule
+      Group & Upper boundary [eV] \\
+      \midrule
+      1 & $2\times 10^7$ \\
+      2 & $1\times 10^6$ \\
+      3 & $2\times 10^5$ \\
+      4 & $1\times 10^4$ \\
+      5 & $3$ \\
+      \bottomrule
+    \end{tabular}
+    \label{table:energy-group}
+  \end{minipage}
+  \hfill
+  \begin{minipage}{0.64\textwidth}
+    \centering
+    \includegraphics[width=\columnwidth]{radial-vel}
+    \caption{Channel axial velocities at 922~K compared against reference flow data
+    \cite{kedlFluidDynamicStudies1970}.}
+    \label{fig:radial-vel}
+  \end{minipage}
+\end{figure}
+
+Selecting appropriate heat transfer coefficients for convective heat transfer in the core and heat
+exchanger was challenging due to developing flow conditions, effects of internal heat
+generation, and limitations in \gls{SAM} for setting custom correlations. Previous work with the
+quarter-core model \cite{park_multiscale_2026} showed that standard correlations for fully
+developed flows without internal heating overestimate the Nusselt number and result in lower peak
+graphite temperatures. Further investigations, which accounted for internal heating effects
+\cite{fiorina_thermal-hydraulics_2014} while ignoring enhanced heat transfer from developing flow
+conditions, resulted in peak graphite temperatures exceeding 1000~K, higher than the expected
+peak of around 975~K. Therefore, for the 1136 regular channels, we computed the Nusselt number as a
+function of channel height using correlations
+for developing, laminar flow with internal heat generation in a circular pipe
+\cite{alcorn_heat_2025} by assuming a fixed 0.93:0.068 ratio of volumetric heating to wall
+heat flux. The lowest Nusselt number, $Nu=1.732$, occurring at the top of the channel, was instead
+applied along the entire channel as a conservative estimate. No equivalent correlations were
+available for developing flow in annuli with internal heating. Thus, we adopted \gls{SAM}'s default
+correlations with scaling factors, ranging from 0.35 to 0.4, to account for internal heat generation
+\cite{fiorina_thermal-hydraulics_2014}.
+
+The 1-D
+heat exchanger model consists of a primary coolant channel sandwiched by two connected secondary 
+coolant channels representing U-shaped tubes in the \gls{MSRE}'s shell-and-tube heat exchanger
+design. We assumed that the effect of internal heating due to decay heat (not modeled in
+this work) on the Nusselt number is negligible. We adopted \gls{SAM}'s default correlations for
+heat transfer pipe and bundle flows and
+applied a scaling factor of 1.802447 on the primary side to match expected operating conditions
+given by coolant flow rates, average core temperature, and secondary coolant inlet temperature.
+Enhanced heat transfer on the primary side can be attributed to the baffles in the heat exchanger
+that promote flow mixing and convective heat removal.
+
+We obtained the steady-state solution using a pseudo-transient setup in which Moltres runs a
+steady-state $k$-eigenvalue and heat conduction calculation to update neutron flux and
+graphite/vessel temperatures between fixed intervals of time-dependent thermal-hydraulics and
+\gls{DNP} tracking calculations in \gls{SAM}. These time intervals start at 80~s and gradually
+increase to 320~s as the coupled system approaches steady state. \gls{SAM} runs with timestep sizes
+ranging from 0.5~s to 80~s near steady state. The solver remained stable throughout due to the
+implicit Euler timestepping scheme. A null transient simulation restart confirmed that the system
+reached steady state. We ran two additional pseudo-transient setups with static and no \glspl{DNP}
+to obtain the static ($k^s_\text{eff}$) and prompt ($k^p_\text{eff}$) multiplication
+factors and estimate the following quantities:
+%
+\begin{equation}
+  \beta_\text{eff} \approx 1 - \frac{k^p_\text{eff}}{k_\text{eff}}, \qquad
+  \beta^s_\text{eff} \approx 1 - \frac{k^p_\text{eff}}{k^s_\text{eff}}, \qquad
+  \beta^\text{loss}_\text{eff} \approx \beta^s_\text{eff} - \beta_\text{eff},
+\end{equation}
+%
+where $\beta_\text{eff}$ is the effective delayed neutron fraction at full flow,
+$\beta^s_\text{eff}$ is the fraction at zero flow (static), and $\beta^\text{loss}_\text{eff}$ is
+the reactivity loss due to \gls{DNP} drift.
+
+The simulations ran on 512 MPI ranks on two compute nodes, each equipped with two AMD EPYC 9754
+128-core processors and 512~GB of DDR4 RAM. We limited the 1-D \gls{SAM} subapp to run on 48 MPI
+ranks to avoid performance penalties from excessive parallelization and to cap memory use from full
+mesh replication on every rank. By contrast, Moltres supports distributed meshing and parallelizes
+well on all 512 ranks. Hypre BoomerAMG provides highly effective preconditioning to the elliptic
+neutron diffusion and heat conduction problems, resulting in net performance gains from avoiding
+extra outer iterations if these problems were segregated.
+%At the start of the simulations, when the reactor state is rapidly changing,
+%each Moltres and SAM-Lite execution took approximately 1 minute and 0.5 minutes, respectively.
+%Towards the end near steady state, execution times dropped to approximately 0.5 minutes and 5
+%seconds, respectively. Data transfers took 7 seconds from \gls{SAM} to Moltres and less than 5
+%seconds from Moltres to \gls{SAM}.
+
+\section{SIMULATION RESULTS \& DISCUSSION}
+
+Prior to the multiphysics simulations, we compared relevant neutronic parameters between the
+Moltres neutron diffusion and the reference OpenMC solutions at 900~K (Table \ref{table:neutronic}).
+Moltres reports a higher $k_\text{eff}$ estimate than OpenMC along with a lower neutron leakage
+fraction. Lower neutron leakage, especially of the fast group 1 neutrons, results in a lower static
+$\beta_\text{eff}$ estimate due to reduced importance of delayed neutrons born in group 2 and
+higher groups avoiding fast leakage.
+
+\begin{table}
+  \centering
+  \footnotesize
+  \caption{Neutronic parameters from Moltres and reference OpenMC solution at 900~K.}
+  \label{table:neutronic}
+  \begin{tabular}{l S S S}
+    \toprule
+    Parameter & {$k_\text{eff}$ [-]} & {$\beta^s_\text{eff}$ [-]} & {Leakage fraction [-]} \\
+    \midrule
+    Moltres (No rods)  & 1.056285    & 0.006810     & 0.17921 \\
+    OpenMC (No rods)   & 1.04210(10) & 0.006892(33) & 0.18717(4) \\
+    OpenMC (With rods) & 1.03982(11) & 0.006931(35) & 0.18651(5) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Figures \ref{fig:temperature} and \ref{fig:sam-temp} shows the steady-state temperature
+distributions in the 3-D and the 1-D salt regions. Salt temperature peaks at the channel exits
+near the center but outside the central channels that experience higher flow rates.
+Graphite temperature peaks at just above the center of the
+graphite region due to the salt being hotter at the top of the core. The peak graphite temperature
+of 971.9~K is close to the 976~K peak value computed by Haubenreich et al.\
+\cite{haubenreich_msre_1964} from a 10~MW MSRE model with an inlet temperature of 910~K. The peak
+fuel temperature of 943.3~K in our 8~MW model is proportionately lower than the 957~K peak value of
+the 10~MW model in the \gls{MSRE} report.
+
+The temperature difference between the inlet and outlet temperatures in Table \ref{table:results}
+is consistent with the prescribed 8~MW power output within 0.2\%, worsening from the tighter 0.007\%
+discrepancy observed in our previous quarter-core model \cite{park_multiscale_2026}. Investigations
+are ongoing to determine the cause of this issue.
+
+Figure \ref{fig:precursor} illustrates the impact of \gls{DNP} advection on the delayed neutron
+source distribution relative to where they are born.
+Similar to the quarter-core model, the full-core model $\beta_\text{eff}$ loss of 246.1~pcm agrees
+with 242.8~pcm and 241~pcm losses reported by
+Jaradat et al.\ \cite{jaradat_multiphysics_2023} and Shi \& Fratoni \cite{shi_gen-foam_2021}.
+Though these estimates are higher than the experimental determined estimate of $(212\pm4)$~pcm,
+the \gls{MSRE} reports relied on an imprecise U-235 delayed neutron fraction value of 640.5~pcm
+that was widely accepted at the time. Their static $\beta_\text{eff}$ value of 666~pcm is lower
+than the $693.1\pm3.5$~pcm obtained using our OpenMC model and modern nuclear data libraries.
+However, this does not fully account for the 30~pcm gap observed between \gls{MSRE} data and
+modern simulation studies. Other factors, such as potentially imprecise salt residence time
+estimates, may be responsible, but further investigation remains out of scope for the current study.
+
+\begin{figure}[!ht]
+    \centering
+    \includegraphics[width=0.6\columnwidth]{graphite-temperature}
+    \caption{Graphite and vessel temperatures at steady-state.}
+    \label{fig:temperature}
+\end{figure}
+
+\begin{figure}[!ht]
+    \centering
+    \includegraphics[width=0.6\columnwidth]{sam-temperature}
+    \caption{Salt temperatures at steady state.}
+    \label{fig:sam-temp}
+\end{figure}
+
+\begin{figure}[!htb]
+  \begin{minipage}{0.39\textwidth}
+    \centering
+    \footnotesize
+    \captionof{table}{Steady-state reactor results.}
+    \begin{tabular}{l c}
+      \toprule
+      Parameter & {Value} \\
+      \midrule
+      Inlet temperature [K] & 910.69 \\
+      Outlet temperature [K] & 933.82 \\
+      Maximum graphite temperature [K] & 971.89 \\
+      Maximum salt temperature [K] & 943.35 \\
+      $k_\text{eff}$ [-] & 1.051704 \\
+      $k_\text{eff}^s$ (Static) [-] & 1.054310 \\
+      $k_\text{eff}^p$ (Prompt) [-] & 1.047130 \\
+      $\beta_\text{eff}$ [pcm] & 434.9 \\
+      $\beta^s_\text{eff}$ (Static) [pcm] & 681.0 \\
+      $\beta_\text{eff}^\text{loss}$ (Loss) [pcm] & 246.1 \\
+      \bottomrule
+    \end{tabular}
+    \label{table:results}
+  \end{minipage}
+  \hfill
+  \begin{minipage}{0.55\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{precursor}
+    \caption{Total axial \gls{DNP} production and decay distributions from Moltres-\gls{SAM}.}
+    \label{fig:precursor}
+  \end{minipage}
+\end{figure}
+
+\section{Conclusions}
+This work introduced a multiscale 3-D/1-D multiphysics simulation framework for channel-type
+\gls{MSR} analysis by coupling Moltres to \gls{SAM} through native \gls{MOOSE} coupling interfaces.
+The multiscale approach leverages the computational efficiency of 1-D system-level
+thermal-hydralics while retaining much of the 3-D spatial resolution in neutron flux, \gls{DNP},
+and temperature distributions.
+
+We demonstrated and verified its capabilities through a steady-state simulation of a quarter-core
+\gls{MSR} model derived heavily from the \gls{MSRE} design. The 1-D multichannel model represents
+one of the largest \gls{SAM} models ever run based on the number of pipes. The steady-state results
+agreed well with analytical energy balance calculations and reference \gls{MSRE} data. Further
+verification work is ongoing to certify that the Moltres-\gls{SAM} coupling is consistent with
+other multiphysics tools in modeling \glspl{MSR} through the \gls{MSR} progression
+problem benchmarks \cite{gentry_graphite-moderated_2025}. Current efforts are also looking into
+optimizing performance to reduce computational costs.
+
+Future efforts will incorporate control rod modeling and investigate asymmetric transients, such as
+blocked fuel channels and natural circulation events. Additionally, we will explore integrating
+this tool into a digital twin framework to generate training data and act as a digital shadow to
+reconstruct past incidents, forecast future behavior, and periodically recalibrate data-driven
+tools.
+
+\section*{Acknowledgements}
+This work was supported by the State of Texas through the Digital Molten Salt Reactor Initiative.
+The authors acknowledge the Texas Advanced Computing Center (TACC) at The University of Texas at
+Austin for providing computational resources that have contributed to the research results reported
+within this paper. The authors thank the SAM development team at Argonne National Laboratory
+for their technical support.
+
+\bibliographystyle{ANStopical}
+\bibliography{main}
+
+\end{document}
