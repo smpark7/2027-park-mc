@@ -67,10 +67,15 @@
   no radial heat conduction, or coarse-mesh homogenization. This work extends a previous quarter-core \gls{MSRE}
   model to a full-core model that couples two MOOSE-based codes: Moltres for 3-D neutronics and
   heat conduction, and SAM for 1-D multichannel system thermal hydraulics, with all 1140 channels
-  represented explicitly.
-%  Coupling within a single framework (MOOSE) provides flexible coupling
-%  options, robust numerical solvers, efficient data transfer, and scalability to hundreds of
-%  processors, retaining 3-D resolution in the core at moderate computational cost.
+  represented explicitly. Other improvements include five-group cross sections generated from a
+  geometrically identical OpenMC full-core model, gamma heating in the graphite and vessel, channel
+  flow distributions tuned to \gls{MSRE} mockup flow data, and Nusselt number correlations for
+  developing laminar flow with internal heat generation. The steady-state peak graphite and salt
+  temperatures of 971.9~K and 943.3~K are consistent with reference \gls{MSRE} design values, and
+  the core energy balance agrees with the prescribed 8~MW power within 0.2\%. The predicted
+  delayed neutron fraction loss of 246.1~pcm due to precursor drift agrees with other multiphysics
+  codes but exceeds the experimentally determined value of $(212\pm4)$~pcm, consistent with the
+  discrepancy observed in other modern simulation studies.
 }
 
 
@@ -125,13 +130,6 @@ for \gls{DNP} advection and temperature feedback coupled to various flow models 
 verification studies for \gls{MSR}-specific phenomena
 \cite{park_verification_2022, park_advancements_2025}.
 
-%Moltres has been used in past work to model the \gls{MSRE}
-%\cite{lindsay_introduction_2018, park_advancements_2025}, \gls{MSFR} \cite{park_advancement_2020},
-%and fast-spectrum chloride \glspl{MSR} \cite{lawson_development_2024}. A key factor for selecting
-%Moltres for this work is its integration within the \gls{MOOSE} ecosystem. As a \gls{MOOSE}-based
-%tool, Moltres benefits from highly scalable mesh and solver routines and ease of 
-%developing multiphysics coupling with \gls{SAM}.
-
 \gls{SAM} \cite{hu_sam_2025} is a modern system analysis tool for advanced reactor design
 optimization, safety analyses, and licensing support. \gls{SAM} contains several features
 applicable to salt-cooled reactor analysis
@@ -139,7 +137,7 @@ such as multiphase species transport, freeze plug modeling, and drift flux model
 applications, \gls{SAM} solves the 1-D weakly compressible flow equations along
 with heat transfer equations.
 The present work uses \gls{SAM}-Lite, a non-export controlled version of \gls{SAM} with some
-restricted capabilities removed. We drops the \textit{-Lite} suffix for brevity and the
+restricted capabilities removed. We drop the \textit{-Lite} suffix for brevity and the
 fact that all capabilities demonstrated in this work can be replicated using the full version of
 \gls{SAM}.
 
@@ -155,7 +153,7 @@ the MOOSE MultiApp system. A \textit{main app} dictates all data transfers betwe
 the two subapps but does not perform any calculations. Figure \ref{fig:coupling} shows an overview
 of how Moltres and \gls{SAM} are coupled and the data transfers involved between the two codes.
 
-Moltres solves the 3-D two-group neutron diffusion and graphite heat conduction equations and
+Moltres solves the 3-D neutron diffusion and heat conduction equations and
 transfers neutron source distribution for precursor source calculations
 ($\sum_g\nu\Sigma_{f,g}\phi_g$), fission heat source distribution
 ($\sum_g\varepsilon\Sigma_{f,g}\phi_g$), and graphite wall temperature distribution ($T_{wall}$) to
@@ -236,43 +234,11 @@ imposing uniform graphite stringer heights in the core.
   \end{minipage}
 \end{table}
 
-%Figure \ref{fig:3d} shows the 3-D full-core \gls{MSR} geometry. It consists of 1136 regular
-%channels, four annuli surrounding air-filled thimbles, bypass flow between the graphite and core
-%can, and a downcomer annulus. After rotating the radial cross section view by 45 degrees, the centers
-%of the regular channels form a $\sqrt{2}$~in$\times$$\sqrt{2}$~in square grid.
-%The fuel-graphite core region is sandwiched by domed upper (100\% salt) and lower (90.8\%
-%salt-9.2\% Hastelloy N alloy) plena regions and surrounded radially by a 1~in-thick vessel wall.
-%Out-of-core components include a salt pump, heat exchanger, and connecting pipes.
-%Table \ref{table:dimensions} lists
-%key specifications of the \gls{MSR} model. Table \ref{table:properties} lists salt and graphite
-%material properties. We used the salt composition corresponding to 71.71~kg uranium-235 loading as
-%provided by Fiorina et al.\ \cite{fiorina_gen-foam_2022}.
-%
-%\begin{figure}[!h]
-%    \centering
-%    \begin{subfigure}[b]{0.369\textwidth}
-%      \centering
-%%      \includegraphics[width=\textwidth]{3d-geometry}
-%      \caption{3-D \gls{MSR} geometry with a cutout}
-%      \label{fig:3d}
-%    \end{subfigure}
-%    \hfill
-%    \begin{subfigure}[b]{0.605\textwidth}
-%      \centering
-%%      \includegraphics[width=\textwidth]{1d-geometry}
-%      \caption{1-D multichannel \gls{MSR} geometry}
-%      \label{fig:1d}
-%    \end{subfigure}
-%    \caption{3-D/1-D Moltres-\gls{SAM} \gls{MSR} geometries. The cutout shows the internal
-%      fuel channels in the 3-D model.}
-%    \label{fig:geometry}
-%\end{figure}
-
 \subsection{Simulation Setup}
 
 Moltres solves the five-group neutron diffusion equations and structural heat conduction in
 the 3-D core domain, while \gls{SAM} solves the system thermal-hydraulics and six-group \gls{DNP}
-equations in a closed 1-D flow loop shown in Figure \ref{fig:1d}.
+equations in a closed 1-D flow loop.
 The 3-D Moltres model consisted of 51,406,540 degrees of freedom on
 1,439,050 2nd-order 3-D mesh elements. The 1-D \gls{SAM} model consisted of 345,314 degrees of freedom
 on 19,838 2nd-order 1-D mesh elements. Both meshes consist of 25 axial mesh
@@ -392,11 +358,6 @@ mesh replication on every rank. By contrast, Moltres supports distributed meshin
 well on all 512 ranks. Hypre BoomerAMG provides highly effective preconditioning to the elliptic
 neutron diffusion and heat conduction problems, resulting in net performance gains from avoiding
 extra outer iterations if these problems were segregated.
-%At the start of the simulations, when the reactor state is rapidly changing,
-%each Moltres and SAM-Lite execution took approximately 1 minute and 0.5 minutes, respectively.
-%Towards the end near steady state, execution times dropped to approximately 0.5 minutes and 5
-%seconds, respectively. Data transfers took 7 seconds from \gls{SAM} to Moltres and less than 5
-%seconds from Moltres to \gls{SAM}.
 
 \section{SIMULATION RESULTS \& DISCUSSION}
 
@@ -423,7 +384,7 @@ higher groups avoiding fast leakage.
   \end{tabular}
 \end{table}
 
-Figures \ref{fig:temperature} and \ref{fig:sam-temp} shows the steady-state temperature
+Figures \ref{fig:temperature} and \ref{fig:sam-temp} show the steady-state temperature
 distributions in the 3-D and the 1-D salt regions. Salt temperature peaks at the channel exits
 near the center but outside the central channels that experience higher flow rates.
 Graphite temperature peaks at just above the center of the
@@ -498,26 +459,35 @@ estimates, may be responsible, but further investigation remains out of scope fo
 \end{figure}
 
 \section{Conclusions}
-This work introduced a multiscale 3-D/1-D multiphysics simulation framework for channel-type
-\gls{MSR} analysis by coupling Moltres to \gls{SAM} through native \gls{MOOSE} coupling interfaces.
-The multiscale approach leverages the computational efficiency of 1-D system-level
-thermal-hydralics while retaining much of the 3-D spatial resolution in neutron flux, \gls{DNP},
-and temperature distributions.
+This work extended our multiscale 3-D/1-D Moltres-\gls{SAM} modeling approach for channel-type
+\gls{MSR} analysis from a quarter-core to a full-core \gls{MSRE} model, with all 1140 core salt
+channels represented explicitly in the 1-D \gls{SAM} multichannel system. Beyond the extension to
+full-core geometry, we improved the model fidelity with five-group cross sections generated from a
+geometrically identical OpenMC full-core model, gamma heating in the graphite and vessel regions,
+channel flow distributions tuned to \gls{MSRE} mockup flow data, and a bypass flow correction to
+match the 1200~gpm total flow rate. We also adopted Nusselt number correlations for developing
+laminar flow with internal heat generation, which addressed the underprediction of peak graphite
+temperatures observed with standard correlations in the quarter-core model. The full-core model ran
+on 512 MPI ranks, with Moltres solving over 51 million degrees of freedom on a distributed mesh.
 
-We demonstrated and verified its capabilities through a steady-state simulation of a quarter-core
-\gls{MSR} model derived heavily from the \gls{MSRE} design. The 1-D multichannel model represents
-one of the largest \gls{SAM} models ever run based on the number of pipes. The steady-state results
-agreed well with analytical energy balance calculations and reference \gls{MSRE} data. Further
-verification work is ongoing to certify that the Moltres-\gls{SAM} coupling is consistent with
-other multiphysics tools in modeling \glspl{MSR} through the \gls{MSR} progression
-problem benchmarks \cite{gentry_graphite-moderated_2025}. Current efforts are also looking into
-optimizing performance to reduce computational costs.
+The steady-state peak graphite and salt temperatures of 971.9~K and 943.3~K are consistent with
+reference values from the \gls{MSRE} design reports. The predicted $\beta_\text{eff}$ loss of
+246.1~pcm due to \gls{DNP} drift agrees with values from other multiphysics codes, though all these
+estimates exceed the experimentally determined value of $(212\pm4)$~pcm. Updated nuclear data
+account for part of this gap, but the remaining discrepancy requires further investigation. The core
+energy balance agrees with the prescribed 8~MW power within 0.2\%, a larger discrepancy than in the
+quarter-core model, and its cause is under investigation. Further verification work is ongoing
+through the \gls{MSR} progression problem benchmarks \cite{gentry_graphite-moderated_2025} to
+confirm that the Moltres-\gls{SAM} coupling is consistent with other multiphysics tools in modeling
+\glspl{MSR}.
 
-Future efforts will incorporate control rod modeling and investigate asymmetric transients, such as
-blocked fuel channels and natural circulation events. Additionally, we will explore integrating
-this tool into a digital twin framework to generate training data and act as a digital shadow to
-reconstruct past incidents, forecast future behavior, and periodically recalibrate data-driven
-tools.
+By removing the symmetry assumptions of the quarter-core model, the full-core model enables future
+studies of asymmetric transients, such as blocked fuel channels and individual control rod
+movements. Future efforts will also incorporate control rod modeling, investigate natural
+circulation events, and optimize performance to reduce computational costs. Additionally, we will
+explore integrating this tool into a digital twin framework to generate training data and act as a
+digital shadow to reconstruct past incidents, forecast future behavior, and periodically recalibrate
+data-driven tools.
 
 \section*{Acknowledgements}
 This work was supported by the State of Texas through the Digital Molten Salt Reactor Initiative.
