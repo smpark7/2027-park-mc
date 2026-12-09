@@ -25,19 +25,18 @@
 % \usepackage{tikz}
 % \usepackage{color}
 \usepackage{subcaption}
+\captionsetup[sub]{font=small,textfont=normalfont}
 % \usepackage{algcompatible}
 % \usepackage{bm}
 % \usepackage{array}
 
-\usepackage{float}
-\newfloat{textbox}{htbp}{lob}
-\usepackage{placeins}
+\usepackage[section]{placeins} % keep floats from drifting past the next section
 \usepackage{siunitx}
+\DeclareSIUnit\pcm{pcm}
+\DeclareSIUnit\gpm{gpm}
 \graphicspath{{images/}}
 \usepackage[acronym]{glossaries}
-\usepackage{nomencl} % If needed
-\makenomenclature
-\include{acros}
+\input{acros}
 \usepackage{booktabs}
 
 
@@ -71,10 +70,11 @@
   geometrically identical OpenMC full-core model, gamma heating in the graphite and vessel, channel
   flow distributions tuned to \gls{MSRE} mockup flow data, and Nusselt number correlations for
   developing laminar flow with internal heat generation. The steady-state peak graphite and salt
-  temperatures of 971.9~K and 943.3~K are consistent with reference \gls{MSRE} design values, and
-  the core energy balance agrees with the prescribed 8~MW power within 0.2\%. The predicted
-  delayed neutron fraction loss of 246.1~pcm due to precursor drift agrees with other multiphysics
-  codes but exceeds the experimentally determined value of $(212\pm4)$~pcm, consistent with the
+  temperatures of \qty{971.9}{K} and \qty{943.3}{K} are consistent with reference \gls{MSRE} design
+  values, and the core energy balance agrees with the prescribed \qty{8}{\mega\watt} power within
+  \qty{0.2}{\percent}. The predicted delayed neutron fraction loss of \qty{246.1}{\pcm} due to
+  precursor drift agrees with other multiphysics codes but exceeds the experimentally determined
+  value of \qty[uncertainty-mode=separate]{212 +- 4}{\pcm}, consistent with the
   discrepancy observed in other modern simulation studies.
 }
 
@@ -116,8 +116,10 @@ developed by coupling two MOOSE-based \cite{harbour_40_2025} codes, Moltres
 quarter-core \gls{MSRE} model with all core salt channels represented by 1-D channels in a
 \gls{SAM}-Lite multichannel system. The multichannel system is coupled to a 3-D model in which
 Moltres solves for the neutron flux and graphite temperature.
-In this paper, we build on the quarter-core \gls{MSRE} model by extending it to a full-core model
-alongside other changes to model the \gls{MSRE} more accurately.
+In this paper, we build on the previous quarter-core \gls{MSRE} model by extending it to a
+full-core model alongside other changes to model the \gls{MSRE} more accurately. Additionally, the
+new full-core model benefitted from various bug fixes and setting tweaks in the past year,
+improving its computational performance and model fidelity.
 
 \section{Software Description}
 
@@ -141,7 +143,7 @@ restricted capabilities removed. We drop the \textit{-Lite} suffix for brevity a
 fact that all capabilities demonstrated in this work can be replicated using the full version of
 \gls{SAM}.
 
-\begin{figure}[!htb]
+\begin{figure}[tbp]
     \centering
     \includegraphics[width=0.7\columnwidth]{coupling}
     \caption{Moltres and \gls{SAM} MultiApp coupling setup and data transfers.}
@@ -150,22 +152,36 @@ fact that all capabilities demonstrated in this work can be replicated using the
 
 Moltres-SAM multiphysics simulations couple Moltres and \gls{SAM} as \textit{sibling subapps} using
 the MOOSE MultiApp system. A \textit{main app} dictates all data transfers between
-the two subapps but does not perform any calculations. Figure \ref{fig:coupling} shows an overview
+the two subapps but does not perform any calculations. \Cref{fig:coupling} shows an overview
 of how Moltres and \gls{SAM} are coupled and the data transfers involved between the two codes.
 
 Moltres solves the 3-D neutron diffusion and heat conduction equations and
 transfers neutron source distribution for precursor source calculations
 ($\sum_g\nu\Sigma_{f,g}\phi_g$), fission heat source distribution
 ($\sum_g\varepsilon\Sigma_{f,g}\phi_g$), and graphite wall temperature distribution ($T_{wall}$) to
-\gls{SAM}. These 3-D quantities are sampled and collapsed into 1-D distributions using
-NearestPointLayeredAverage and NearestPointLayeredSideAverage UserObjects as described by the
-following equations for a given quantity $u$ in the $j$th channel and $k$ axial slice:
+\gls{SAM}. These 3-D quantities are collapsed into 1-D distributions using
+NearestPointLayeredL2Projection and NearestPointLayeredSideL2Projection UserObjects, which project
+a given quantity $u$ in the $j$th channel onto a continuous, piecewise-polynomial axial
+distribution of order $p \geq 1$:
 %
 \begin{align}
-\bar{u}^V_{j,k} = \frac{\int_{V_{j,k}} u\, dV}{\int_{V_{j,k}}\, dV}, \qquad \bar{u}^S_{j,k} = \frac{\int_{S_{j,k}} u\, dS}{\int_{S_{j,k}}\, dS}
+\bar{u}_j(z) = \sum_{i=1}^{pK+1} \bar{u}_{j,i}\, \psi_i(z)
 \end{align}
 %
-where $\bar{u}^V_{j,k}$ and $\bar{u}^S_{j,k}$ are the volume- and surface-averages of $u$.
+where $\psi_i$ are the Lagrange basis functions of order $p$ on the $K$ axial elements of the
+corresponding \gls{SAM} channel and $\bar{u}_{j,i}$ are the nodal values of the projection. The
+nodal values satisfy
+%
+\begin{align}
+\int_{V_j} \left(u - \bar{u}_j\right) \psi_i\, dV = 0 \quad \text{or} \quad
+\int_{S_j} \left(u - \bar{u}_j\right) \psi_i\, dS = 0, \qquad i = 1, \dots, pK+1
+\end{align}
+%
+where $V_j$ and $S_j$ are the volume and wall surface of the $j$th channel, respectively. The
+volumetric form applies to the neutron and fission heat source distributions, and the surface
+form applies to $T_{wall}$. Unlike layer-wise averaging, this projection is accurate to order
+$p+1$ in the axial element size for smooth distributions and preserves the integral of $u$
+over each channel. This work uses $p = 2$.
 
 \gls{SAM} solves the 1-D multichannel thermal-hydraulics system and six-group precursor equations
 and transfers the fluid temperature distribution ($T_{fluid}$), wall heat transfer coefficient
@@ -188,50 +204,47 @@ significant changes include replacing the sample basket at the core center with 
 thimble, homogenizing the lower plenum salt with the geometrically complex flow vanes, and
 imposing uniform graphite stringer heights in the core.
 
-\begin{table}[!h]
+\begin{table}[tbp]
   \centering
-  \begin{minipage}{0.38\textwidth}
-    \footnotesize
-    \centering
-    \caption{Key specifications of the \gls{MSR} core model.}
-    \label{table:dimensions}
-    \begin{tabular}{l S}
-      \toprule
-      Parameter & {Value} \\
-      \midrule
-      Power [MW] & 8.0 \\
-      Lower plenum height [m] & 0.3206 \\
-      Graphite height [m] & 1.6637 \\
-      Upper plenum height [m] & 0.2955 \\
-      Dome inner radius [m] & 1.3837 \\
-      Core vessel outer radius [m] & 0.7687 \\
-      Total mass flow rate [kg s$^{-1}$] & 176.22 \\
-      \bottomrule
-    \end{tabular}
-  \end{minipage}
-  \hfill
-  \begin{minipage}{0.6\textwidth}
-    \footnotesize
-    \centering
-    \caption{Salt and graphite material properties. $T$ is temperature.}
-    \label{table:properties}
-    \begin{tabular}{l c}
-      \toprule
-      Property & {Expression} \\
-      \midrule
-      Primary salt density [kg m$^{-3}$] & {$2333.1 \left[1+2.124\times10^{-4}\left(T-911\right)\right]^{-1}$} \\
-      Primary salt heat capacity [J kg$^{-1}$ K$^{-1}$] & 1967.8 \\
-      Primary salt conductivity [W m$^{-1}$ K$^{-1}$] & 1.44 \\
-      Secondary salt density [kg m$^{-3}$] & {$2413 - \left(0.488\times T\right)$} \\
-      Secondary salt heat capacity [J kg$^{-1}$ K$^{-1}$] & 2386 \\
-      Secondary salt conductivity [W m$^{-1}$ K$^{-1}$] & 1.1 \\
-      Salt viscosity [Pa s] & {$1.16\times10^{-4} \times e^{(3755 / T)}$} \\
-      Graphite density [kg m$^{-3}$] & 1860 \\
-      Graphite conductivity [W m$^{-1}$ K$^{-1}$] & 154.797 \\
-      Graphite heat capacity [J kg$^{-1}$ K$^{-1}$] & 1758.46 \\
-      \bottomrule
-    \end{tabular}
-  \end{minipage}
+  \footnotesize
+  \caption{Key specifications of the \gls{MSR} core model.}
+  \label{table:dimensions}
+  \begin{tabular}{l S[table-format=3.4]}
+    \toprule
+    Parameter & {Value} \\
+    \midrule
+    Power [\unit{\mega\watt}] & 8.0 \\
+    Lower plenum height [\unit{m}] & 0.3206 \\
+    Graphite height [\unit{m}] & 1.6637 \\
+    Upper plenum height [\unit{m}] & 0.2955 \\
+    Dome inner radius [\unit{m}] & 1.3837 \\
+    Core vessel outer radius [\unit{m}] & 0.7687 \\
+    Total mass flow rate [\unit{kg.s^{-1}}] & 176.22 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[tbp]
+  \centering
+  \footnotesize
+  \caption{Salt and graphite material properties. $T$ is temperature in \unit{K}.}
+  \label{table:properties}
+  \begin{tabular}{l c}
+    \toprule
+    Property & {Expression} \\
+    \midrule
+    Primary salt density [\unit{kg.m^{-3}}] & {$2333.1 \left[1+2.124\times10^{-4}\left(T-911\right)\right]^{-1}$} \\
+    Primary salt heat capacity [\unit{J.kg^{-1}.K^{-1}}] & 1967.8 \\
+    Primary salt conductivity [\unit{W.m^{-1}.K^{-1}}] & 1.44 \\
+    Secondary salt density [\unit{kg.m^{-3}}] & {$2413 - \left(0.488\times T\right)$} \\
+    Secondary salt heat capacity [\unit{J.kg^{-1}.K^{-1}}] & 2386 \\
+    Secondary salt conductivity [\unit{W.m^{-1}.K^{-1}}] & 1.1 \\
+    Salt viscosity [\unit{Pa.s}] & {$1.16\times10^{-4} \times e^{(3755 / T)}$} \\
+    Graphite density [\unit{kg.m^{-3}}] & 1860 \\
+    Graphite conductivity [\unit{W.m^{-1}.K^{-1}}] & 154.797 \\
+    Graphite heat capacity [\unit{J.kg^{-1}.K^{-1}}] & 1758.46 \\
+    \bottomrule
+  \end{tabular}
 \end{table}
 
 \subsection{Simulation Setup}
@@ -248,17 +261,17 @@ upper plenum and the entire lower plenum in the 3-D domain, where we apply volum
 transfers due to non-uniform flow areas and complex flow profiles.
 
 Moltres models temperature reactivity feedback by sampling monotone cubic interpolations of group
-constants generated with a geometrically identical OpenMC full-core \gls{MSRE} model at 100~K
-intervals from 900~K to 1200~K. Table \ref{table:energy-group} lists the energy boundaries of the
+constants generated with a geometrically identical OpenMC full-core \gls{MSRE} model at \qty{100}{K}
+intervals from \qty{900}{K} to \qty{1200}{K}. \Cref{table:energy-group} lists the energy boundaries of the
 five neutron energy group structure.
 We applied a gamma heat source, digitally sampled from Figure 14.2 of an
 \gls{MSRE} report \cite{haubenreich_msre_1964}, in graphite and vessel regions normalized to
-account for 6.8\% and 0.2\% of total fission heat in each region.
+account for \qty{6.8}{\percent} and \qty{0.2}{\percent} of total fission heat in each region.
 
 All components in the 1-D SAM flow loop are designed to closely mimic the actual layout and
 preserve salt residence times. Form loss coefficients applied at core channel entrances induce
 radial velocity variations similar to experimental \gls{MSRE} flow estimates
-\cite{kedlFluidDynamicStudies1970}. Figure \ref{fig:radial-vel} shows the axial velocities in
+\cite{kedlFluidDynamicStudies1970}. \Cref{fig:radial-vel} shows the axial velocities in
 channels as a function of their radial position relative to the core center from the \gls{SAM}
 model and reference \gls{MSRE} flow data from mockup tests. The flow tests were performed on a
 full-scale plastic \gls{MSRE} model and filled with water. The clear separation between
@@ -270,32 +283,32 @@ linearly with radial position in the middle of the data scatter.
 Lastly, a difference in \gls{MSRE} graphite and vessel thermal expansion
 coefficients caused the bypass flow area adjacent to the core can to increase 2.5-fold at operating
 temperatures. We applied a normalization factor to reduce the total volumetric flow rate to match
-1200~gpm, resulting in the slight drop in \gls{SAM} flow velocities relative to the reference
+\qty{1200}{\gpm}, resulting in the slight drop in \gls{SAM} flow velocities relative to the reference
 values.
 
-\begin{figure}[!htb]
+\begin{figure}[tbp]
   \begin{minipage}{0.3\textwidth}
     \centering
     \footnotesize
     \captionof{table}{Neutron energy group structure boundaries.}
+    \label{table:energy-group}
     \begin{tabular}{c l}
       \toprule
-      Group & Upper boundary [eV] \\
+      Group & Upper boundary [\unit{eV}] \\
       \midrule
-      1 & $2\times 10^7$ \\
-      2 & $1\times 10^6$ \\
-      3 & $2\times 10^5$ \\
-      4 & $1\times 10^4$ \\
-      5 & $3$ \\
+      1 & \num{2e7} \\
+      2 & \num{1e6} \\
+      3 & \num{2e5} \\
+      4 & \num{1e4} \\
+      5 & \num{3} \\
       \bottomrule
     \end{tabular}
-    \label{table:energy-group}
   \end{minipage}
   \hfill
   \begin{minipage}{0.64\textwidth}
     \centering
-    \includegraphics[width=\columnwidth]{radial-vel}
-    \caption{Channel axial velocities at 922~K compared against reference flow data
+    \includegraphics[width=\linewidth]{radial-vel}
+    \caption{Channel axial velocities at \qty{922}{K} compared against reference flow data
     \cite{kedlFluidDynamicStudies1970}.}
     \label{fig:radial-vel}
   \end{minipage}
@@ -308,8 +321,8 @@ quarter-core model \cite{park_multiscale_2026} showed that standard correlations
 developed flows without internal heating overestimate the Nusselt number and result in lower peak
 graphite temperatures. Further investigations, which accounted for internal heating effects
 \cite{fiorina_thermal-hydraulics_2014} while ignoring enhanced heat transfer from developing flow
-conditions, resulted in peak graphite temperatures exceeding 1000~K, higher than the expected
-peak of around 975~K. Therefore, for the 1136 regular channels, we computed the Nusselt number as a
+conditions, resulted in peak graphite temperatures exceeding \qty{1000}{K}, higher than the expected
+peak of around \qty{975}{K}. Therefore, for the 1136 regular channels, we computed the Nusselt number as a
 function of channel height using correlations
 for developing, laminar flow with internal heat generation in a circular pipe
 \cite{alcorn_heat_2025} by assuming a fixed 0.93:0.068 ratio of volumetric heating to wall
@@ -333,9 +346,9 @@ that promote flow mixing and convective heat removal.
 We obtained the steady-state solution using a pseudo-transient setup in which Moltres runs a
 steady-state $k$-eigenvalue and heat conduction calculation to update neutron flux and
 graphite/vessel temperatures between fixed intervals of time-dependent thermal-hydraulics and
-\gls{DNP} tracking calculations in \gls{SAM}. These time intervals start at 80~s and gradually
-increase to 320~s as the coupled system approaches steady state. \gls{SAM} runs with timestep sizes
-ranging from 0.5~s to 80~s near steady state. The solver remained stable throughout due to the
+\gls{DNP} tracking calculations in \gls{SAM}. These time intervals start at \qty{80}{s} and gradually
+increase to \qty{320}{s} as the coupled system approaches steady state. \gls{SAM} runs with timestep sizes
+ranging from \qty{0.5}{s} to \qty{80}{s} near steady state. The solver remained stable throughout due to the
 implicit Euler timestepping scheme. A null transient simulation restart confirmed that the system
 reached steady state. We ran two additional pseudo-transient setups with static and no \glspl{DNP}
 to obtain the static ($k^s_\text{eff}$) and prompt ($k^p_\text{eff}$) multiplication
@@ -352,7 +365,7 @@ $\beta^s_\text{eff}$ is the fraction at zero flow (static), and $\beta^\text{los
 the reactivity loss due to \gls{DNP} drift.
 
 The simulations ran on 512 MPI ranks on two compute nodes, each equipped with two AMD EPYC 9754
-128-core processors and 512~GB of DDR4 RAM. We limited the 1-D \gls{SAM} subapp to run on 48 MPI
+128-core processors and \qty{512}{\giga\byte} of DDR4 RAM. We limited the 1-D \gls{SAM} subapp to run on 48 MPI
 ranks to avoid performance penalties from excessive parallelization and to cap memory use from full
 mesh replication on every rank. By contrast, Moltres supports distributed meshing and parallelizes
 well on all 512 ranks. Hypre BoomerAMG provides highly effective preconditioning to the elliptic
@@ -362,18 +375,18 @@ extra outer iterations if these problems were segregated.
 \section{SIMULATION RESULTS \& DISCUSSION}
 
 Prior to the multiphysics simulations, we compared relevant neutronic parameters between the
-Moltres neutron diffusion and the reference OpenMC solutions at 900~K (Table \ref{table:neutronic}).
+Moltres neutron diffusion and the reference OpenMC solutions at \qty{900}{K} (\cref{table:neutronic}).
 Moltres reports a higher $k_\text{eff}$ estimate than OpenMC along with a lower neutron leakage
 fraction. Lower neutron leakage, especially of the fast group 1 neutrons, results in a lower static
 $\beta_\text{eff}$ estimate due to reduced importance of delayed neutrons born in group 2 and
 higher groups avoiding fast leakage.
 
-\begin{table}
+\begin{table}[tbp]
   \centering
   \footnotesize
-  \caption{Neutronic parameters from Moltres and reference OpenMC solution at 900~K.}
+  \caption{Neutronic parameters from Moltres and reference OpenMC solution at \qty{900}{K}.}
   \label{table:neutronic}
-  \begin{tabular}{l S S S}
+  \begin{tabular}{l S[table-format=1.6(2)] S[table-format=1.6(2)] S[table-format=1.5(1)]}
     \toprule
     Parameter & {$k_\text{eff}$ [-]} & {$\beta^s_\text{eff}$ [-]} & {Leakage fraction [-]} \\
     \midrule
@@ -384,75 +397,80 @@ higher groups avoiding fast leakage.
   \end{tabular}
 \end{table}
 
-Figures \ref{fig:temperature} and \ref{fig:sam-temp} show the steady-state temperature
+\Cref{fig:temperature,fig:sam-temp} show the steady-state temperature
 distributions in the 3-D and the 1-D salt regions. Salt temperature peaks at the channel exits
 near the center but outside the central channels that experience higher flow rates.
 Graphite temperature peaks at just above the center of the
 graphite region due to the salt being hotter at the top of the core. The peak graphite temperature
-of 971.9~K is close to the 976~K peak value computed by Haubenreich et al.\
-\cite{haubenreich_msre_1964} from a 10~MW MSRE model with an inlet temperature of 910~K. The peak
-fuel temperature of 943.3~K in our 8~MW model is proportionately lower than the 957~K peak value of
-the 10~MW model in the \gls{MSRE} report.
+of \qty{971.9}{K} is close to the \qty{976}{K} peak value computed by Haubenreich et al.\
+\cite{haubenreich_msre_1964} from a \qty{10}{\mega\watt} MSRE model with an inlet temperature of \qty{910}{K}. The peak
+fuel temperature of \qty{943.3}{K} in our \qty{8}{\mega\watt} model is proportionately lower than the \qty{957}{K} peak value of
+the \qty{10}{\mega\watt} model in the \gls{MSRE} report.
 
-The temperature difference between the inlet and outlet temperatures in Table \ref{table:results}
-is consistent with the prescribed 8~MW power output within 0.2\%, worsening from the tighter 0.007\%
+The temperature difference between the inlet and outlet temperatures in \cref{table:results}
+is consistent with the prescribed \qty{8}{\mega\watt} power output within \qty{0.2}{\percent}, worsening from the tighter \qty{0.007}{\percent}
 discrepancy observed in our previous quarter-core model \cite{park_multiscale_2026}. Investigations
 are ongoing to determine the cause of this issue.
 
-Figure \ref{fig:precursor} illustrates the impact of \gls{DNP} advection on the delayed neutron
+\Cref{fig:precursor} illustrates the impact of \gls{DNP} advection on the delayed neutron
 source distribution relative to where they are born.
-Similar to the quarter-core model, the full-core model $\beta_\text{eff}$ loss of 246.1~pcm agrees
-with 242.8~pcm and 241~pcm losses reported by
+Similar to the quarter-core model, the full-core model $\beta_\text{eff}$ loss of \qty{246.1}{\pcm} agrees
+with \qty{242.8}{\pcm} and \qty{241}{\pcm} losses reported by
 Jaradat et al.\ \cite{jaradat_multiphysics_2023} and Shi \& Fratoni \cite{shi_gen-foam_2021}.
-Though these estimates are higher than the experimental determined estimate of $(212\pm4)$~pcm,
-the \gls{MSRE} reports relied on an imprecise U-235 delayed neutron fraction value of 640.5~pcm
-that was widely accepted at the time. Their static $\beta_\text{eff}$ value of 666~pcm is lower
-than the $693.1\pm3.5$~pcm obtained using our OpenMC model and modern nuclear data libraries.
-However, this does not fully account for the 30~pcm gap observed between \gls{MSRE} data and
+Though these estimates are higher than the experimental determined estimate of \qty[uncertainty-mode=separate]{212 +- 4}{\pcm},
+the \gls{MSRE} reports relied on an imprecise U-235 delayed neutron fraction value of \qty{640.5}{\pcm}
+that was widely accepted at the time. Their static $\beta_\text{eff}$ value of \qty{666}{\pcm} is lower
+than the \qty[uncertainty-mode=separate]{693.1 +- 3.5}{\pcm} obtained using our OpenMC model and modern nuclear data libraries.
+However, this does not fully account for the \qty{30}{\pcm} gap observed between \gls{MSRE} data and
 modern simulation studies. Other factors, such as potentially imprecise salt residence time
 estimates, may be responsible, but further investigation remains out of scope for the current study.
 
-\begin{figure}[!ht]
+\begin{figure}[tbp]
+  \centering
+  \begin{subfigure}[b]{0.48\linewidth}
     \centering
-    \includegraphics[width=0.6\columnwidth]{graphite-temperature}
-    \caption{Graphite and vessel temperatures at steady-state.}
+    \includegraphics[width=\linewidth]{graphite-temperature}
+    \caption{Graphite and vessel.}
     \label{fig:temperature}
-\end{figure}
-
-\begin{figure}[!ht]
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.48\linewidth}
     \centering
-    \includegraphics[width=0.6\columnwidth]{sam-temperature}
-    \caption{Salt temperatures at steady state.}
+    \includegraphics[width=\linewidth]{sam-temperature}
+    \caption{Salt (1-D channels).}
     \label{fig:sam-temp}
+  \end{subfigure}
+  \caption{Steady-state temperature distributions.}
+  \label{fig:temperatures}
 \end{figure}
 
-\begin{figure}[!htb]
-  \begin{minipage}{0.39\textwidth}
+\begin{figure}[tbp]
+  \begin{minipage}{0.43\textwidth}
     \centering
     \footnotesize
     \captionof{table}{Steady-state reactor results.}
-    \begin{tabular}{l c}
+    \label{table:results}
+    \begin{tabular}{l S[table-format=3.6]}
       \toprule
       Parameter & {Value} \\
       \midrule
-      Inlet temperature [K] & 910.69 \\
-      Outlet temperature [K] & 933.82 \\
-      Maximum graphite temperature [K] & 971.89 \\
-      Maximum salt temperature [K] & 943.35 \\
+      Inlet temperature [\unit{K}] & 910.69 \\
+      Outlet temperature [\unit{K}] & 933.82 \\
+      Maximum graphite temperature [\unit{K}] & 971.89 \\
+      Maximum salt temperature [\unit{K}] & 943.35 \\
       $k_\text{eff}$ [-] & 1.051704 \\
-      $k_\text{eff}^s$ (Static) [-] & 1.054310 \\
-      $k_\text{eff}^p$ (Prompt) [-] & 1.047130 \\
-      $\beta_\text{eff}$ [pcm] & 434.9 \\
-      $\beta^s_\text{eff}$ (Static) [pcm] & 681.0 \\
-      $\beta_\text{eff}^\text{loss}$ (Loss) [pcm] & 246.1 \\
+      $k_\text{eff}^s$ [-] & 1.054310 \\
+      $k_\text{eff}^p$ [-] & 1.047130 \\
+      $\beta_\text{eff}$ [\unit{\pcm}] & 434.9 \\
+      $\beta^s_\text{eff}$ [\unit{\pcm}] & 681.0 \\
+      $\beta_\text{eff}^\text{loss}$ [\unit{\pcm}] & 246.1 \\
       \bottomrule
     \end{tabular}
-    \label{table:results}
   \end{minipage}
   \hfill
-  \begin{minipage}{0.55\textwidth}
+  \begin{minipage}{0.53\textwidth}
     \centering
-    \includegraphics[width=\textwidth]{precursor}
+    \includegraphics[width=\linewidth]{precursor}
     \caption{Total axial \gls{DNP} production and decay distributions from Moltres-\gls{SAM}.}
     \label{fig:precursor}
   \end{minipage}
@@ -465,17 +483,17 @@ channels represented explicitly in the 1-D \gls{SAM} multichannel system. Beyond
 full-core geometry, we improved the model fidelity with five-group cross sections generated from a
 geometrically identical OpenMC full-core model, gamma heating in the graphite and vessel regions,
 channel flow distributions tuned to \gls{MSRE} mockup flow data, and a bypass flow correction to
-match the 1200~gpm total flow rate. We also adopted Nusselt number correlations for developing
+match the \qty{1200}{\gpm} total flow rate. We also adopted Nusselt number correlations for developing
 laminar flow with internal heat generation, which addressed the underprediction of peak graphite
 temperatures observed with standard correlations in the quarter-core model. The full-core model ran
 on 512 MPI ranks, with Moltres solving over 51 million degrees of freedom on a distributed mesh.
 
-The steady-state peak graphite and salt temperatures of 971.9~K and 943.3~K are consistent with
+The steady-state peak graphite and salt temperatures of \qty{971.9}{K} and \qty{943.3}{K} are consistent with
 reference values from the \gls{MSRE} design reports. The predicted $\beta_\text{eff}$ loss of
-246.1~pcm due to \gls{DNP} drift agrees with values from other multiphysics codes, though all these
-estimates exceed the experimentally determined value of $(212\pm4)$~pcm. Updated nuclear data
+\qty{246.1}{\pcm} due to \gls{DNP} drift agrees with values from other multiphysics codes, though all these
+estimates exceed the experimentally determined value of \qty[uncertainty-mode=separate]{212 +- 4}{\pcm}. Updated nuclear data
 account for part of this gap, but the remaining discrepancy requires further investigation. The core
-energy balance agrees with the prescribed 8~MW power within 0.2\%, a larger discrepancy than in the
+energy balance agrees with the prescribed \qty{8}{\mega\watt} power within \qty{0.2}{\percent}, a larger discrepancy than in the
 quarter-core model, and its cause is under investigation. Further verification work is ongoing
 through the \gls{MSR} progression problem benchmarks \cite{gentry_graphite-moderated_2025} to
 confirm that the Moltres-\gls{SAM} coupling is consistent with other multiphysics tools in modeling
